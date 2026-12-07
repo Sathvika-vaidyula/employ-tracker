@@ -4,6 +4,8 @@ import { useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { useTasks } from "../context/TaskContext";
 
+const API_URL = import.meta.env.VITE_API_URL;
+
 function EditTask() {
   const navigate = useNavigate();
   const { id } = useParams();
@@ -32,7 +34,7 @@ function EditTask() {
 
         if (!task) {
           const response = await fetch(
-            `http://localhost:5000/api/tasks/${id}`
+            `${API_URL}/api/tasks/${id}`
           );
 
           if (response.status === 404) {
@@ -141,7 +143,7 @@ function EditTask() {
       };
 
       const response = await fetch(
-        `http://localhost:5000/api/tasks/${id}`,
+        `${API_URL}/api/tasks/${id}`,
         {
           method: "PUT",
           headers: {

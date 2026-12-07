@@ -1,251 +1,207 @@
 
+require("dotenv").config();
+
 const express = require("express");
 const cors = require("cors");
+const { db, initializeDatabase } = require("./database/db");
 
-// Import database connection
-const db = require("./database/db");
-
-// Create Express application
 const app = express();
+const PORT = process.env.PORT || 5000;
 
-// Middleware
-app.use(cors());
+const allowedOrigins = [
+  "http://localhost:5173",
+  process.env.FRONTEND_URL
+].filter(Boolean);
+
+app.use(cors({ origin: allowedOrigins }));
 app.use(express.json());
 
-// Server port
-const PORT = 5000;
+function getErrorMessage(error) {
+  return String(error.message || "").toLowerCase();
+}
 
-// Home route
+function isUniqueError(error) {
+  const message = getErrorMessage(error);
+  return message.includes("unique constraint") ||
+    message.includes("already exists");
+}
+
+function isForeignKeyError(error) {
+  return getErrorMessage(error).includes("foreign key constraint");
+}
+
+function validId(value) {
+  const id = Number(value);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+async function getEmployee(id) {
+  const result = await db.execute({
+    sql: "SELECT * FROM employees WHERE id = ?",
+    args: [id]
+  });
+  return result.rows[0] || null;
+}
+
+async function getTask(id) {
+  const result = await db.execute({
+    sql: `SELECT tasks.*, employees.name AS employee
+          FROM tasks
+          JOIN employees ON tasks.employee_id = employees.id
+          WHERE tasks.id = ?`,
+    args: [id]
+  });
+  return result.rows[0] || null;
+}
+
+// Home
 app.get("/", (req, res) => {
   res.send("Employee Task Tracker Backend is running!");
 });
 
-// GET all employees
-app.get("/api/employees", (req, res) => {
+// EMPLOYEE ROUTES
+
+app.get("/api/employees", async (req, res) => {
   try {
-    const employees = db.prepare(
-      "SELECT * FROM employees"
-    ).all();
-
-    res.status(200).json(employees);
-
+    const result = await db.execute("SELECT * FROM employees ORDER BY id");
+    res.status(200).json(result.rows);
   } catch (error) {
     console.error("Error fetching employees:", error);
-
-    res.status(500).json({
-      message: "Failed to retrieve employees"
-    });
+    res.status(500).json({ message: "Failed to retrieve employees" });
   }
 });
 
-// POST - Add a new employee
-app.post("/api/employees", (req, res) => {
+app.post("/api/employees", async (req, res) => {
   try {
     const { name, email, role } = req.body;
 
-    // Validate required fields
-    if (!name || !email) {
+    if (!name?.trim() || !email?.trim()) {
       return res.status(400).json({
         message: "Name and email are required"
       });
     }
 
-    // Insert employee into database
-    const result = db.prepare(`
-      INSERT INTO employees (name, email, role)
-      VALUES (?, ?, ?)
-    `).run(
-      name.trim(),
-      email.trim(),
-      role?.trim() || "Employee"
-    );
+    const result = await db.execute({
+      sql: `INSERT INTO employees (name, email, role)
+            VALUES (?, ?, ?)`,
+      args: [name.trim(), email.trim(), role?.trim() || "Employee"]
+    });
 
-    // Return newly created employee
-    const newEmployee = db.prepare(
-      "SELECT * FROM employees WHERE id = ?"
-    ).get(result.lastInsertRowid);
+    const employee = await getEmployee(Number(result.lastInsertRowid));
 
     res.status(201).json({
       message: "Employee created successfully",
-      employee: newEmployee
+      employee
     });
-
   } catch (error) {
-    if (error.code === "SQLITE_CONSTRAINT_UNIQUE") {
+    if (isUniqueError(error)) {
       return res.status(409).json({
         message: "Employee email already exists"
       });
     }
-
     console.error("Error creating employee:", error);
-
-    res.status(500).json({
-      message: "Failed to create employee"
-    });
+    res.status(500).json({ message: "Failed to create employee" });
   }
 });
 
-// GET employee by ID
-app.get("/api/employees/:id", (req, res) => {
+app.get("/api/employees/:id", async (req, res) => {
   try {
-    const id = Number(req.params.id);
-
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({
-        message: "Invalid employee ID"
-      });
+    const id = validId(req.params.id);
+    if (!id) {
+      return res.status(400).json({ message: "Invalid employee ID" });
     }
 
-    const employee = db.prepare(
-      "SELECT * FROM employees WHERE id = ?"
-    ).get(id);
-
+    const employee = await getEmployee(id);
     if (!employee) {
-      return res.status(404).json({
-        message: "Employee not found"
-      });
+      return res.status(404).json({ message: "Employee not found" });
     }
 
     res.status(200).json(employee);
-
   } catch (error) {
     console.error("Error fetching employee:", error);
-
-    res.status(500).json({
-      message: "Failed to retrieve employee"
-    });
+    res.status(500).json({ message: "Failed to retrieve employee" });
   }
 });
 
- // PUT - Update employee
-app.put("/api/employees/:id", (req, res) => {
+app.put("/api/employees/:id", async (req, res) => {
   try {
-    const id = Number(req.params.id);
+    const id = validId(req.params.id);
     const { name, email, role } = req.body;
 
-    // Validate employee ID
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({
-        message: "Invalid employee ID"
-      });
+    if (!id) {
+      return res.status(400).json({ message: "Invalid employee ID" });
     }
-
-    // Validate required fields
-    if (!name || !email) {
+    if (!name?.trim() || !email?.trim()) {
       return res.status(400).json({
         message: "Name and email are required"
       });
     }
 
-    // Check whether employee exists
-    const existingEmployee = db.prepare(
-      "SELECT * FROM employees WHERE id = ?"
-    ).get(id);
-
-    if (!existingEmployee) {
-      return res.status(404).json({
-        message: "Employee not found"
-      });
+    if (!(await getEmployee(id))) {
+      return res.status(404).json({ message: "Employee not found" });
     }
 
-    // Update employee
-    db.prepare(`
-      UPDATE employees
-      SET name = ?, email = ?, role = ?
-      WHERE id = ?
-    `).run(
-      name.trim(),
-      email.trim(),
-      role?.trim() || "Employee",
-      id
-    );
-
-    // Get updated employee
-    const updatedEmployee = db.prepare(
-      "SELECT * FROM employees WHERE id = ?"
-    ).get(id);
+    await db.execute({
+      sql: `UPDATE employees SET name = ?, email = ?, role = ?
+            WHERE id = ?`,
+      args: [name.trim(), email.trim(), role?.trim() || "Employee", id]
+    });
 
     res.status(200).json({
       message: "Employee updated successfully",
-      employee: updatedEmployee
+      employee: await getEmployee(id)
     });
-
   } catch (error) {
-    if (error.code === "SQLITE_CONSTRAINT_UNIQUE") {
+    if (isUniqueError(error)) {
       return res.status(409).json({
         message: "Employee email already exists"
       });
     }
-
     console.error("Error updating employee:", error);
-
-    res.status(500).json({
-      message: "Failed to update employee"
-    });
+    res.status(500).json({ message: "Failed to update employee" });
   }
 });
 
- // DELETE - Remove employee
-app.delete("/api/employees/:id", (req, res) => {
+app.delete("/api/employees/:id", async (req, res) => {
   try {
-    const id = Number(req.params.id);
-
-    // Validate employee ID
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({
-        message: "Invalid employee ID"
-      });
+    const id = validId(req.params.id);
+    if (!id) {
+      return res.status(400).json({ message: "Invalid employee ID" });
     }
 
-    // Check whether employee exists
-    const employee = db.prepare(
-      "SELECT * FROM employees WHERE id = ?"
-    ).get(id);
-
+    const employee = await getEmployee(id);
     if (!employee) {
-      return res.status(404).json({
-        message: "Employee not found"
-      });
+      return res.status(404).json({ message: "Employee not found" });
     }
 
-    // Delete employee
-    db.prepare(
-      "DELETE FROM employees WHERE id = ?"
-    ).run(id);
+    await db.execute({
+      sql: "DELETE FROM employees WHERE id = ?",
+      args: [id]
+    });
 
     res.status(200).json({
       message: "Employee deleted successfully",
       employee
     });
-
   } catch (error) {
-    if (error.code === "SQLITE_CONSTRAINT_FOREIGNKEY") {
+    if (isForeignKeyError(error)) {
       return res.status(409).json({
         message: "Cannot delete employee because tasks are assigned to them"
       });
     }
-
     console.error("Error deleting employee:", error);
-
-    res.status(500).json({
-      message: "Failed to delete employee"
-    });
+    res.status(500).json({ message: "Failed to delete employee" });
   }
 });
 
- // POST - Create a new task
-app.post("/api/tasks", (req, res) => {
+// TASK ROUTES
+
+app.post("/api/tasks", async (req, res) => {
   try {
     const {
-      title,
-      description,
-      employee_id,
-      due_date,
-      priority,
-      status
+      title, description, employee_id, due_date, priority, status
     } = req.body;
 
-    // Validate required fields
     if (
       !title?.trim() ||
       !description?.trim() ||
@@ -257,195 +213,107 @@ app.post("/api/tasks", (req, res) => {
       });
     }
 
-    // Validate employee ID
-    const employeeId = Number(employee_id);
-
-    if (!Number.isInteger(employeeId) || employeeId <= 0) {
-      return res.status(400).json({
-        message: "Invalid employee ID"
-      });
+    const employeeId = validId(employee_id);
+    if (!employeeId) {
+      return res.status(400).json({ message: "Invalid employee ID" });
     }
 
-    // Validate priority
     const validPriorities = ["Low", "Medium", "High"];
+    const validStatuses = ["To Do", "In Progress", "Review", "Completed"];
 
     if (priority && !validPriorities.includes(priority)) {
-      return res.status(400).json({
-        message: "Invalid priority"
-      });
+      return res.status(400).json({ message: "Invalid priority" });
     }
-
-    // Validate status
-    const validStatuses = [
-      "To Do",
-      "In Progress",
-      "Review",
-      "Completed"
-    ];
-
     if (status && !validStatuses.includes(status)) {
-      return res.status(400).json({
-        message: "Invalid task status"
-      });
+      return res.status(400).json({ message: "Invalid task status" });
     }
 
-    // Check whether employee exists
-    const employee = db.prepare(
-      "SELECT id FROM employees WHERE id = ?"
-    ).get(employeeId);
-
-    if (!employee) {
+    if (!(await getEmployee(employeeId))) {
       return res.status(404).json({
         message: "Assigned employee not found"
       });
     }
 
-    // Insert task into database
-    const result = db.prepare(`
-      INSERT INTO tasks (
-        title,
-        description,
-        employee_id,
+    const result = await db.execute({
+      sql: `INSERT INTO tasks
+            (title, description, employee_id, due_date, priority, status)
+            VALUES (?, ?, ?, ?, ?, ?)`,
+      args: [
+        title.trim(),
+        description.trim(),
+        employeeId,
         due_date,
-        priority,
-        status
-      )
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).run(
-      title.trim(),
-      description.trim(),
-      employeeId,
-      due_date,
-      priority || "Medium",
-      status || "To Do"
-    );
-
-    // Retrieve newly created task
-    const newTask = db.prepare(`
-      SELECT
-        tasks.*,
-        employees.name AS employee
-      FROM tasks
-      JOIN employees
-        ON tasks.employee_id = employees.id
-      WHERE tasks.id = ?
-    `).get(result.lastInsertRowid);
+        priority || "Medium",
+        status || "To Do"
+      ]
+    });
 
     res.status(201).json({
       message: "Task created successfully",
-      task: newTask
+      task: await getTask(Number(result.lastInsertRowid))
     });
-
   } catch (error) {
     console.error("Error creating task:", error);
-
-    res.status(500).json({
-      message: "Failed to create task"
-    });
+    res.status(500).json({ message: "Failed to create task" });
   }
 });
 
-
-// GET - Fetch all tasks
-app.get("/api/tasks", (req, res) => {
+app.get("/api/tasks", async (req, res) => {
   try {
-    const tasks = db.prepare(`
-      SELECT
-        tasks.*,
-        employees.name AS employee
+    const result = await db.execute(`
+      SELECT tasks.*, employees.name AS employee
       FROM tasks
-      JOIN employees
-        ON tasks.employee_id = employees.id
+      JOIN employees ON tasks.employee_id = employees.id
       ORDER BY tasks.id DESC
-    `).all();
+    `);
 
     res.status(200).json({
       message: "Tasks fetched successfully",
-      tasks: tasks
+      tasks: result.rows
     });
-
   } catch (error) {
     console.error("Error fetching tasks:", error);
-
-    res.status(500).json({
-      message: "Failed to fetch tasks"
-    });
+    res.status(500).json({ message: "Failed to fetch tasks" });
   }
 });
 
- // GET - Fetch a single task by ID
-app.get("/api/tasks/:id", (req, res) => {
+app.get("/api/tasks/:id", async (req, res) => {
   try {
-    const id = Number(req.params.id);
-
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({
-        message: "Invalid task ID"
-      });
+    const id = validId(req.params.id);
+    if (!id) {
+      return res.status(400).json({ message: "Invalid task ID" });
     }
 
-    const task = db.prepare(`
-      SELECT
-        tasks.*,
-        employees.name AS employee
-      FROM tasks
-      JOIN employees
-        ON tasks.employee_id = employees.id
-      WHERE tasks.id = ?
-    `).get(id);
-
+    const task = await getTask(id);
     if (!task) {
-      return res.status(404).json({
-        message: "Task not found"
-      });
+      return res.status(404).json({ message: "Task not found" });
     }
 
     res.status(200).json({
       message: "Task fetched successfully",
-      task: task
+      task
     });
-
   } catch (error) {
     console.error("Error fetching task:", error);
-
-    res.status(500).json({
-      message: "Failed to fetch task"
-    });
+    res.status(500).json({ message: "Failed to fetch task" });
   }
 });
 
-// PUT - Update an existing task
-app.put("/api/tasks/:id", (req, res) => {
+app.put("/api/tasks/:id", async (req, res) => {
   try {
-    const id = Number(req.params.id);
-
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({
-        message: "Invalid task ID"
-      });
-    }
-
+    const id = validId(req.params.id);
     const {
-      title,
-      description,
-      employee_id,
-      due_date,
-      priority,
-      status
+      title, description, employee_id, due_date, priority, status
     } = req.body;
 
-    // Check whether the task exists
-    const existingTask = db.prepare(
-      "SELECT id FROM tasks WHERE id = ?"
-    ).get(id);
-
-    if (!existingTask) {
-      return res.status(404).json({
-        message: "Task not found"
-      });
+    if (!id) {
+      return res.status(400).json({ message: "Invalid task ID" });
     }
 
-    // Validate required fields
+    if (!(await getTask(id))) {
+      return res.status(404).json({ message: "Task not found" });
+    }
+
     if (
       !title?.trim() ||
       !description?.trim() ||
@@ -457,132 +325,87 @@ app.put("/api/tasks/:id", (req, res) => {
       });
     }
 
-    const employeeId = Number(employee_id);
-
-    if (!Number.isInteger(employeeId) || employeeId <= 0) {
-      return res.status(400).json({
-        message: "Invalid employee ID"
-      });
+    const employeeId = validId(employee_id);
+    if (!employeeId) {
+      return res.status(400).json({ message: "Invalid employee ID" });
     }
 
-    const validPriorities = ["Low", "Medium", "High"];
-
-    if (!validPriorities.includes(priority)) {
-      return res.status(400).json({
-        message: "Invalid priority"
-      });
+    if (!["Low", "Medium", "High"].includes(priority)) {
+      return res.status(400).json({ message: "Invalid priority" });
     }
 
-    const validStatuses = [
-      "To Do",
-      "In Progress",
-      "Review",
-      "Completed"
-    ];
-
-    if (!validStatuses.includes(status)) {
-      return res.status(400).json({
-        message: "Invalid task status"
-      });
+    if (!["To Do", "In Progress", "Review", "Completed"].includes(status)) {
+      return res.status(400).json({ message: "Invalid task status" });
     }
 
-    // Check whether the assigned employee exists
-    const employee = db.prepare(
-      "SELECT id FROM employees WHERE id = ?"
-    ).get(employeeId);
-
-    if (!employee) {
+    if (!(await getEmployee(employeeId))) {
       return res.status(404).json({
         message: "Assigned employee not found"
       });
     }
 
-    // Update task
-    db.prepare(`
-      UPDATE tasks
-      SET
-        title = ?,
-        description = ?,
-        employee_id = ?,
-        due_date = ?,
-        priority = ?,
-        status = ?,
-        updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?
-    `).run(
-      title.trim(),
-      description.trim(),
-      employeeId,
-      due_date,
-      priority,
-      status,
-      id
-    );
-
-    // Retrieve updated task
-    const updatedTask = db.prepare(`
-      SELECT
-        tasks.*,
-        employees.name AS employee
-      FROM tasks
-      JOIN employees
-        ON tasks.employee_id = employees.id
-      WHERE tasks.id = ?
-    `).get(id);
+    await db.execute({
+      sql: `UPDATE tasks
+            SET title = ?, description = ?, employee_id = ?,
+                due_date = ?, priority = ?, status = ?,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?`,
+      args: [
+        title.trim(),
+        description.trim(),
+        employeeId,
+        due_date,
+        priority,
+        status,
+        id
+      ]
+    });
 
     res.status(200).json({
       message: "Task updated successfully",
-      task: updatedTask
+      task: await getTask(id)
     });
-
   } catch (error) {
     console.error("Error updating task:", error);
-
-    res.status(500).json({
-      message: "Failed to update task"
-    });
+    res.status(500).json({ message: "Failed to update task" });
   }
 });
 
-// DELETE - Delete a task
-app.delete("/api/tasks/:id", (req, res) => {
+app.delete("/api/tasks/:id", async (req, res) => {
   try {
-    const id = Number(req.params.id);
-
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({
-        message: "Invalid task ID"
-      });
+    const id = validId(req.params.id);
+    if (!id) {
+      return res.status(400).json({ message: "Invalid task ID" });
     }
 
-    const existingTask = db.prepare(
-      "SELECT id FROM tasks WHERE id = ?"
-    ).get(id);
-
-    if (!existingTask) {
-      return res.status(404).json({
-        message: "Task not found"
-      });
-    }
-
-    db.prepare(
-      "DELETE FROM tasks WHERE id = ?"
-    ).run(id);
-
-    res.status(200).json({
-      message: "Task deleted successfully"
+    const result = await db.execute({
+      sql: "DELETE FROM tasks WHERE id = ?",
+      args: [id]
     });
 
+    if (Number(result.rowsAffected) === 0) {
+      return res.status(404).json({ message: "Task not found" });
+    }
+
+    res.status(200).json({ message: "Task deleted successfully" });
   } catch (error) {
     console.error("Error deleting task:", error);
-
-    res.status(500).json({
-      message: "Failed to delete task"
-    });
+    res.status(500).json({ message: "Failed to delete task" });
   }
 });
 
-// Start server
-app.listen(PORT, () => {
-  console.log(`Server running on http://localhost:${PORT}`);
-});
+// Local development startup
+if (require.main === module) {
+  initializeDatabase()
+    .then(() => {
+      app.listen(PORT, () => {
+        console.log(`Server running on port ${PORT}`);
+      });
+    })
+    .catch((error) => {
+      console.error("Database initialization failed:", error);
+      process.exit(1);
+    });
+}
+
+module.exports = app;

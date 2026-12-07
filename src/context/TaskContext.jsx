@@ -6,6 +6,8 @@ import {
   useEffect
 } from "react";
 
+const API_URL = import.meta.env.VITE_API_URL;
+
 // 1. Create context
 const TaskContext = createContext();
 
@@ -29,7 +31,7 @@ export function TaskProvider({ children }) {
     const fetchTasks = async () => {
       try {
         const response = await fetch(
-          "http://localhost:5000/api/tasks"
+          `${API_URL}/api/tasks`
         );
 
         if (!response.ok) {
@@ -67,7 +69,7 @@ export function TaskProvider({ children }) {
     const fetchEmployees = async () => {
       try {
         const response = await fetch(
-          "http://localhost:5000/api/employees"
+          `${API_URL}/api/employees`
         );
 
         if (!response.ok) {
@@ -121,7 +123,7 @@ export function TaskProvider({ children }) {
   const deleteTask = async (id) => {
     try {
       const response = await fetch(
-        `http://localhost:5000/api/tasks/${id}`,
+        `${API_URL}/api/tasks/${id}`,
         {
           method: "DELETE"
         }

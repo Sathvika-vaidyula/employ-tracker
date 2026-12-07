@@ -4,6 +4,8 @@ import { useNavigate } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { useTasks } from "../context/TaskContext";
 
+const API_URL = import.meta.env.VITE_API_URL;
+
 function CreateTask() {
   const navigate = useNavigate();
 
@@ -80,7 +82,7 @@ function CreateTask() {
       };
 
       const response = await fetch(
-        "http://localhost:5000/api/tasks",
+        `${API_URL}/api/tasks`,
         {
           method: "POST",
           headers: {

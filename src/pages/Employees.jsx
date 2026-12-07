@@ -3,6 +3,8 @@ import { useState } from "react";
 import { Plus, Search, Mail, ClipboardList } from "lucide-react";
 import { useTasks } from "../context/TaskContext";
 
+const API_URL = import.meta.env.VITE_API_URL;
+
 function Employees() {
 
   const {
@@ -81,7 +83,7 @@ function Employees() {
       setIsAdding(true);
 
       const response = await fetch(
-        "http://localhost:5000/api/employees",
+        `${API_URL}/api/employees`,
         {
           method: "POST",
           headers: {
@@ -117,7 +119,6 @@ function Employees() {
   return (
     <div className="employees-page">
 
-      {/* Page heading */}
       <div className="employees-heading">
 
         <div>
@@ -136,7 +137,6 @@ function Employees() {
 
       </div>
 
-      {/* Employee search */}
       <div className="employee-search">
 
         <Search size={18} />
@@ -150,7 +150,6 @@ function Employees() {
 
       </div>
 
-      {/* Employee cards */}
       <div className="employees-grid">
 
         {filteredEmployees.length > 0 ? (
