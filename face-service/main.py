@@ -11,12 +11,13 @@ import numpy as np
 app = FastAPI(title="Employee Face Verification API")
 
 
-# CORS
+# CORS configuration
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
         "http://localhost:5173",
         "http://127.0.0.1:5173",
+        "https://employ-tracker-kappa.vercel.app",
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -70,7 +71,6 @@ def health():
 
 # Read uploaded image
 async def read_image(file: UploadFile):
-
     image_bytes = await file.read()
 
     print("\n--- IMAGE DEBUG ---")
@@ -88,11 +88,7 @@ async def read_image(file: UploadFile):
         )
 
     try:
-        image_array = np.frombuffer(
-            image_bytes,
-            dtype=np.uint8
-        )
-
+        image_array = np.frombuffer(image_bytes, dtype=np.uint8)
         image_array = np.ascontiguousarray(image_array)
 
         print("Array type:", type(image_array))
@@ -100,21 +96,10 @@ async def read_image(file: UploadFile):
         print("Array shape:", image_array.shape)
         print("Array contiguous:", image_array.flags["C_CONTIGUOUS"])
 
-        # Verify that OpenCV receives a NumPy array
-        if not isinstance(image_array, np.ndarray):
-            raise HTTPException(
-                status_code=500,
-                detail="Image conversion did not produce a NumPy array."
-            )
-
-        image = cv2.imdecode(
-            image_array,
-            cv2.IMREAD_COLOR
-        )
+        image = cv2.imdecode(image_array, cv2.IMREAD_COLOR)
 
     except cv2.error as error:
         print("OpenCV decoding error:", error)
-
         raise HTTPException(
             status_code=400,
             detail=f"OpenCV image decoding failed: {str(error)}"
@@ -122,7 +107,6 @@ async def read_image(file: UploadFile):
 
     except Exception as error:
         print("Image processing error:", repr(error))
-
         raise HTTPException(
             status_code=400,
             detail=f"Image processing failed: {str(error)}"
@@ -142,7 +126,6 @@ async def read_image(file: UploadFile):
 
 # Face detection and embedding
 def get_face_embedding(image):
-
     height, width = image.shape[:2]
 
     detector.setInputSize((width, height))
@@ -161,11 +144,7 @@ def get_face_embedding(image):
             detail="Multiple faces detected. Only one person should be visible."
         )
 
-    aligned_face = recognizer.alignCrop(
-        image,
-        faces[0]
-    )
-
+    aligned_face = recognizer.alignCrop(image, faces[0])
     embedding = recognizer.feature(aligned_face)
 
     if embedding is None:
@@ -180,9 +159,7 @@ def get_face_embedding(image):
 # Detect face
 @app.post("/detect-face")
 async def detect_face(file: UploadFile = File(...)):
-
     image = await read_image(file)
-
     get_face_embedding(image)
 
     return {
@@ -195,9 +172,7 @@ async def detect_face(file: UploadFile = File(...)):
 # Generate face embedding
 @app.post("/face-embedding")
 async def face_embedding(file: UploadFile = File(...)):
-
     image = await read_image(file)
-
     embedding = get_face_embedding(image)
 
     return {
@@ -213,7 +188,6 @@ async def compare_faces(
     first_image: UploadFile = File(...),
     second_image: UploadFile = File(...),
 ):
-
     image1 = await read_image(first_image)
     image2 = await read_image(second_image)
 
