@@ -10,10 +10,13 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "framer-motion": "^15.0.2",
     "lucide-react": "^1.88.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.7"
+    "react-router-dom": "^7.18.7",
+    "recharts": "^3.11.3",
+    "twilio": "^6.4.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

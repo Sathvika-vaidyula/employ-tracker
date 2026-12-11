@@ -8,7 +8,6 @@ const API_URL = import.meta.env.VITE_API_URL;
 
 function CreateTask() {
   const navigate = useNavigate();
-
   const { addTask, employees } = useTasks();
 
   const [formData, setFormData] = useState({
@@ -25,7 +24,6 @@ function CreateTask() {
 
   const today = new Date().toISOString().split("T")[0];
 
-  // Handle input changes
   const handleChange = (e) => {
     const { name, value } = e.target;
 
@@ -39,7 +37,6 @@ function CreateTask() {
     }
   };
 
-  // Handle form submission
   const handleSubmit = async (e) => {
     e.preventDefault();
 
@@ -81,30 +78,32 @@ function CreateTask() {
         status: formData.status
       };
 
-      const response = await fetch(
-        `${API_URL}/api/tasks`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify(taskData)
-        }
-      );
+      const token = sessionStorage.getItem("authToken");
+
+      if (!token) {
+        throw new Error("Please log in again.");
+      }
+
+      const response = await fetch(`${API_URL}/api/tasks`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify(taskData)
+      });
 
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || "Failed to create task");
+        throw new Error(data.message || "Failed to create task.");
       }
 
-      // Update React Context
       addTask({
         ...data.task,
         dueDate: data.task.due_date
       });
 
-      // Navigate with success message
       navigate("/tasks", {
         state: {
           successMessage: "Task created successfully!"
@@ -121,9 +120,7 @@ function CreateTask() {
 
   return (
     <div className="create-task-page">
-
       <div className="form-heading">
-
         <button
           type="button"
           className="back-btn"
@@ -134,13 +131,10 @@ function CreateTask() {
         </button>
 
         <h1>Create New Task</h1>
-
         <p>Add task details and assign it to an employee.</p>
-
       </div>
 
       <form className="task-form" onSubmit={handleSubmit}>
-
         {error && (
           <div className="error-message">
             {error}
@@ -149,45 +143,41 @@ function CreateTask() {
 
         <div className="form-group">
           <label>Task Title *</label>
-
           <input
             type="text"
             name="title"
             placeholder="Enter task title"
             value={formData.title}
             onChange={handleChange}
+            required
           />
         </div>
 
         <div className="form-group">
           <label>Description *</label>
-
           <textarea
             name="description"
             placeholder="Describe the task..."
             rows="4"
             value={formData.description}
             onChange={handleChange}
+            required
           />
         </div>
 
         <div className="form-row">
-
           <div className="form-group">
             <label>Assign Employee *</label>
-
             <select
               name="employee_id"
               value={formData.employee_id}
               onChange={handleChange}
+              required
             >
               <option value="">Select Employee</option>
 
               {employees.map((employee) => (
-                <option
-                  key={employee.id}
-                  value={employee.id}
-                >
+                <option key={employee.id} value={employee.id}>
                   {employee.name}
                 </option>
               ))}
@@ -196,23 +186,20 @@ function CreateTask() {
 
           <div className="form-group">
             <label>Due Date *</label>
-
             <input
               type="date"
               name="dueDate"
               min={today}
               value={formData.dueDate}
               onChange={handleChange}
+              required
             />
           </div>
-
         </div>
 
         <div className="form-row">
-
           <div className="form-group">
             <label>Priority</label>
-
             <select
               name="priority"
               value={formData.priority}
@@ -226,7 +213,6 @@ function CreateTask() {
 
           <div className="form-group">
             <label>Status</label>
-
             <select
               name="status"
               value={formData.status}
@@ -238,11 +224,9 @@ function CreateTask() {
               <option value="Completed">Completed</option>
             </select>
           </div>
-
         </div>
 
         <div className="form-actions">
-
           <button
             type="button"
             className="cancel-btn"
@@ -258,11 +242,8 @@ function CreateTask() {
           >
             {isSubmitting ? "Creating..." : "Create Task"}
           </button>
-
         </div>
-
       </form>
-
     </div>
   );
 }

@@ -13,7 +13,7 @@ function EditTask() {
   const { tasks, employees, updateTask } = useTasks();
 
   const existingTask = tasks.find(
-    (task) => task.id === Number(id)
+    (task) => Number(task.id) === Number(id)
   );
 
   const [formData, setFormData] = useState(null);
@@ -23,6 +23,20 @@ function EditTask() {
   const [notFound, setNotFound] = useState(false);
 
   const today = new Date().toISOString().split("T")[0];
+
+  // Authentication headers
+  const getHeaders = () => {
+    const token = sessionStorage.getItem("authToken");
+
+    if (!token) {
+      throw new Error("Please log in again.");
+    }
+
+    return {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`
+    };
+  };
 
   // Load task details
   useEffect(() => {
@@ -34,7 +48,10 @@ function EditTask() {
 
         if (!task) {
           const response = await fetch(
-            `${API_URL}/api/tasks/${id}`
+            `${API_URL}/api/tasks/${id}`,
+            {
+              headers: getHeaders()
+            }
           );
 
           if (response.status === 404) {
@@ -42,15 +59,16 @@ function EditTask() {
             return;
           }
 
+          const data = await response.json();
+
           if (!response.ok) {
-            throw new Error("Failed to fetch task");
+            throw new Error(data.message || "Failed to fetch task.");
           }
 
-          const data = await response.json();
           task = data.task;
         }
 
-        if (active) {
+        if (active && task) {
           setFormData({
             title: task.title,
             description: task.description || "",
@@ -71,7 +89,7 @@ function EditTask() {
         console.error("Error loading task:", error);
 
         if (active) {
-          setError("Unable to load task. Please try again.");
+          setError(error.message || "Unable to load task.");
         }
 
       } finally {
@@ -100,7 +118,7 @@ function EditTask() {
     setError("");
   };
 
-  // Handle form submission
+  // Submit updated task
   const handleSubmit = async (e) => {
     e.preventDefault();
 
@@ -146,9 +164,7 @@ function EditTask() {
         `${API_URL}/api/tasks/${id}`,
         {
           method: "PUT",
-          headers: {
-            "Content-Type": "application/json"
-          },
+          headers: getHeaders(),
           body: JSON.stringify(updatedData)
         }
       );
@@ -156,16 +172,14 @@ function EditTask() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || "Failed to update task");
+        throw new Error(data.message || "Failed to update task.");
       }
 
-      // Update React Context
       updateTask({
         ...data.task,
         dueDate: data.task.due_date
       });
 
-      // Navigate with success message
       navigate("/tasks", {
         state: {
           successMessage: "Task updated successfully!"
@@ -209,9 +223,7 @@ function EditTask() {
 
   return (
     <div className="create-task-page">
-
       <div className="form-heading">
-
         <button
           type="button"
           className="back-btn"
@@ -222,13 +234,10 @@ function EditTask() {
         </button>
 
         <h1>Edit Task</h1>
-
         <p>Update task details and assignment.</p>
-
       </div>
 
       <form className="task-form" onSubmit={handleSubmit}>
-
         {error && (
           <div className="error-message">
             {error}
@@ -237,28 +246,27 @@ function EditTask() {
 
         <div className="form-group">
           <label>Task Title *</label>
-
           <input
             type="text"
             name="title"
             value={formData.title}
             onChange={handleChange}
+            required
           />
         </div>
 
         <div className="form-group">
           <label>Description *</label>
-
           <textarea
             name="description"
             rows="4"
             value={formData.description}
             onChange={handleChange}
+            required
           />
         </div>
 
         <div className="form-row">
-
           <div className="form-group">
             <label>Assign Employee *</label>
 
@@ -266,6 +274,7 @@ function EditTask() {
               name="employee_id"
               value={formData.employee_id}
               onChange={handleChange}
+              required
             >
               <option value="">Select Employee</option>
 
@@ -289,13 +298,12 @@ function EditTask() {
               min={today}
               value={formData.dueDate}
               onChange={handleChange}
+              required
             />
           </div>
-
         </div>
 
         <div className="form-row">
-
           <div className="form-group">
             <label>Priority</label>
 
@@ -324,11 +332,9 @@ function EditTask() {
               <option value="Completed">Completed</option>
             </select>
           </div>
-
         </div>
 
         <div className="form-actions">
-
           <button
             type="button"
             className="cancel-btn"
@@ -344,11 +350,8 @@ function EditTask() {
           >
             {isSubmitting ? "Saving..." : "Save Changes"}
           </button>
-
         </div>
-
       </form>
-
     </div>
   );
 }

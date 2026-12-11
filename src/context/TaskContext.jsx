@@ -8,39 +8,85 @@ import {
 
 const API_URL = import.meta.env.VITE_API_URL;
 
-// 1. Create context
 const TaskContext = createContext();
 
-// 2. Create provider
-export function TaskProvider({ children }) {
+function getAuthDetails() {
+  const token = sessionStorage.getItem("authToken");
+  const storedUser = sessionStorage.getItem("user");
 
-  // State management
+  let user = null;
+
+  try {
+    user = storedUser ? JSON.parse(storedUser) : null;
+  } catch {
+    user = null;
+  }
+
+  return { token, user };
+}
+
+function getAuthHeaders(token) {
+  return {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${token}`
+  };
+}
+
+export function TaskProvider({ children }) {
+  const [auth, setAuth] = useState(getAuthDetails);
+
   const [tasks, setTasks] = useState([]);
   const [employees, setEmployees] = useState([]);
 
-  // Loading states
-  const [tasksLoading, setTasksLoading] = useState(true);
-  const [employeesLoading, setEmployeesLoading] = useState(true);
+  const [tasksLoading, setTasksLoading] = useState(false);
+  const [employeesLoading, setEmployeesLoading] = useState(false);
 
-  // Error states
   const [tasksError, setTasksError] = useState("");
   const [employeesError, setEmployeesError] = useState("");
 
-  // 3. Fetch tasks from backend
+  // Listen for login and logout changes
   useEffect(() => {
-    const fetchTasks = async () => {
-      try {
-        const response = await fetch(
-          `${API_URL}/api/tasks`
-        );
+    const handleAuthChange = () => {
+      setAuth(getAuthDetails());
+    };
 
-        if (!response.ok) {
-          throw new Error("Failed to fetch tasks");
-        }
+    window.addEventListener("auth-changed", handleAuthChange);
+
+    return () => {
+      window.removeEventListener("auth-changed", handleAuthChange);
+    };
+  }, []);
+
+  // Fetch tasks after authentication
+  useEffect(() => {
+    const token = auth.token;
+
+    if (!token) {
+      setTasks([]);
+      setTasksLoading(false);
+      setTasksError("");
+      return;
+    }
+
+    const controller = new AbortController();
+
+    const fetchTasks = async () => {
+      setTasksLoading(true);
+      setTasksError("");
+
+      try {
+        const response = await fetch(`${API_URL}/api/tasks`, {
+          headers: getAuthHeaders(token),
+          signal: controller.signal
+        });
 
         const data = await response.json();
 
-        const formattedTasks = data.tasks.map((task) => ({
+        if (!response.ok) {
+          throw new Error(data.message || "Failed to fetch tasks");
+        }
+
+        const formattedTasks = (data.tasks || []).map((task) => ({
           ...task,
           dueDate: task.due_date
         }));
@@ -48,56 +94,78 @@ export function TaskProvider({ children }) {
         setTasks(formattedTasks);
 
         console.log("Tasks fetched successfully!");
-
       } catch (error) {
-        console.error("Error fetching tasks:", error);
-
-        setTasksError(
-          "Unable to load tasks. Please check your connection and try again."
-        );
-
+        if (error.name !== "AbortError") {
+          console.error("Error fetching tasks:", error);
+          setTasksError(
+            "Unable to load tasks. Please check your connection and try again."
+          );
+        }
       } finally {
-        setTasksLoading(false);
+        if (!controller.signal.aborted) {
+          setTasksLoading(false);
+        }
       }
     };
 
     fetchTasks();
-  }, []);
 
-  // 4. Fetch employees from backend
+    return () => controller.abort();
+  }, [auth.token]);
+
+  // Fetch employees for Managers only
   useEffect(() => {
-    const fetchEmployees = async () => {
-      try {
-        const response = await fetch(
-          `${API_URL}/api/employees`
-        );
+    const token = auth.token;
+    const role = auth.user?.role;
 
-        if (!response.ok) {
-          throw new Error("Failed to fetch employees");
-        }
+    if (!token || role !== "MANAGER") {
+      setEmployees([]);
+      setEmployeesLoading(false);
+      setEmployeesError("");
+      return;
+    }
+
+    const controller = new AbortController();
+
+    const fetchEmployees = async () => {
+      setEmployeesLoading(true);
+      setEmployeesError("");
+
+      try {
+        const response = await fetch(`${API_URL}/api/employees`, {
+          headers: getAuthHeaders(token),
+          signal: controller.signal
+        });
 
         const data = await response.json();
 
-        setEmployees(data);
+        if (!response.ok) {
+          throw new Error(data.message || "Failed to fetch employees");
+        }
+
+        setEmployees(Array.isArray(data) ? data : data.employees || []);
 
         console.log("Employees fetched successfully!");
-
       } catch (error) {
-        console.error("Error fetching employees:", error);
-
-        setEmployeesError(
-          "Unable to load employees. Please check your connection and try again."
-        );
-
+        if (error.name !== "AbortError") {
+          console.error("Error fetching employees:", error);
+          setEmployeesError(
+            "Unable to load employees. Please check your connection and try again."
+          );
+        }
       } finally {
-        setEmployeesLoading(false);
+        if (!controller.signal.aborted) {
+          setEmployeesLoading(false);
+        }
       }
     };
 
     fetchEmployees();
-  }, []);
 
-  // 5. Add task
+    return () => controller.abort();
+  }, [auth.token, auth.user?.role]);
+
+  // ADD TASK
   const addTask = (newTask) => {
     setTasks((prevTasks) => [
       ...prevTasks,
@@ -108,53 +176,49 @@ export function TaskProvider({ children }) {
     ]);
   };
 
-  // 6. Update task
+  // UPDATE TASK
   const updateTask = (updatedTask) => {
     setTasks((prevTasks) =>
       prevTasks.map((task) =>
-        task.id === updatedTask.id
-          ? updatedTask
-          : task
+        task.id === updatedTask.id ? updatedTask : task
       )
     );
   };
 
-  // 7. Delete task from backend
+  // DELETE TASK
   const deleteTask = async (id) => {
+    const token = auth.token;
+
+    if (!token) {
+      alert("Please log in again.");
+      return false;
+    }
+
     try {
-      const response = await fetch(
-        `${API_URL}/api/tasks/${id}`,
-        {
-          method: "DELETE"
-        }
-      );
+      const response = await fetch(`${API_URL}/api/tasks/${id}`, {
+        method: "DELETE",
+        headers: getAuthHeaders(token)
+      });
 
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(
-          data.message || "Failed to delete task"
-        );
+        throw new Error(data.message || "Failed to delete task");
       }
 
       setTasks((prevTasks) =>
         prevTasks.filter((task) => task.id !== id)
       );
 
-      console.log("Task deleted successfully!");
-
       return true;
-
     } catch (error) {
       console.error("Error deleting task:", error);
-
       alert(error.message);
-
       return false;
     }
   };
 
-  // 8. Add employee
+  // ADD EMPLOYEE
   const addEmployee = (newEmployee) => {
     setEmployees((prevEmployees) => [
       ...prevEmployees,
@@ -162,19 +226,15 @@ export function TaskProvider({ children }) {
     ]);
   };
 
-  // 9. Share data, loading states and errors
   return (
     <TaskContext.Provider
       value={{
         tasks,
         employees,
-
         tasksLoading,
         employeesLoading,
-
         tasksError,
         employeesError,
-
         addTask,
         updateTask,
         deleteTask,
@@ -186,7 +246,6 @@ export function TaskProvider({ children }) {
   );
 }
 
-// 10. Custom hook
 export function useTasks() {
   return useContext(TaskContext);
 }

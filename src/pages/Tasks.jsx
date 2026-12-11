@@ -15,19 +15,28 @@ function Tasks() {
     tasksError
   } = useTasks();
 
+  const storedUser = sessionStorage.getItem("user");
+
+  let user = null;
+
+  try {
+    user = storedUser ? JSON.parse(storedUser) : null;
+  } catch {
+    user = null;
+  }
+
+  const isManager = user?.role === "MANAGER";
+
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [priorityFilter, setPriorityFilter] = useState("All");
   const [sortOrder, setSortOrder] = useState("default");
-
   const [successMessage, setSuccessMessage] = useState("");
 
-  // Display success message received from CreateTask or EditTask
   useEffect(() => {
     if (location.state?.successMessage) {
       setSuccessMessage(location.state.successMessage);
 
-      // Clear navigation state so the message doesn't reappear
       navigate(location.pathname, {
         replace: true,
         state: null
@@ -41,7 +50,6 @@ function Tasks() {
     }
   }, [location.state, location.pathname, navigate]);
 
-  // Loading state
   if (tasksLoading) {
     return (
       <div className="loading-container">
@@ -51,7 +59,6 @@ function Tasks() {
     );
   }
 
-  // Error state
   if (tasksError) {
     return (
       <div className="error-container">
@@ -61,7 +68,6 @@ function Tasks() {
     );
   }
 
-  // Search, filter and sort tasks
   const filteredTasks = tasks
     .filter((task) => {
       const matchesSearch = task.title
@@ -78,11 +84,11 @@ function Tasks() {
     })
     .sort((a, b) => {
       if (sortOrder === "earliest") {
-        return a.dueDate.localeCompare(b.dueDate);
+        return (a.dueDate || "").localeCompare(b.dueDate || "");
       }
 
       if (sortOrder === "latest") {
-        return b.dueDate.localeCompare(a.dueDate);
+        return (b.dueDate || "").localeCompare(a.dueDate || "");
       }
 
       return 0;
@@ -93,26 +99,26 @@ function Tasks() {
     statusFilter !== "All" ||
     priorityFilter !== "All";
 
-  // Delete task with success feedback
   const handleDelete = async (id) => {
+    if (!isManager) return;
+
     const confirmDelete = window.confirm(
       "Are you sure you want to delete this task?"
     );
 
-    if (confirmDelete) {
-      const success = await deleteTask(id);
+    if (!confirmDelete) return;
 
-      if (success) {
-        setSuccessMessage("Task deleted successfully!");
+    const success = await deleteTask(id);
 
-        setTimeout(() => {
-          setSuccessMessage("");
-        }, 3000);
-      }
+    if (success) {
+      setSuccessMessage("Task deleted successfully!");
+
+      setTimeout(() => {
+        setSuccessMessage("");
+      }, 3000);
     }
   };
 
-  // Clear search and filters
   const clearFilters = () => {
     setSearch("");
     setStatusFilter("All");
@@ -122,23 +128,27 @@ function Tasks() {
 
   return (
     <div className="tasks-page">
-
       <div className="tasks-heading">
         <div>
           <h1>All Tasks</h1>
-          <p>Manage and track all employee tasks.</p>
+          <p>
+            {isManager
+              ? "Manage and track all employee tasks."
+              : "View and track your assigned tasks."}
+          </p>
         </div>
 
-        <button
-          className="create-task-btn"
-          onClick={() => navigate("/tasks/new")}
-        >
-          <Plus size={18} />
-          Add Task
-        </button>
+        {isManager && (
+          <button
+            className="create-task-btn"
+            onClick={() => navigate("/tasks/new")}
+          >
+            <Plus size={18} />
+            Add Task
+          </button>
+        )}
       </div>
 
-      {/* Success message */}
       {successMessage && (
         <div className="success-message">
           {successMessage}
@@ -146,7 +156,6 @@ function Tasks() {
       )}
 
       <div className="task-filters">
-
         <div className="search-box">
           <Search size={18} />
 
@@ -187,13 +196,10 @@ function Tasks() {
           <option value="earliest">Earliest Due Date</option>
           <option value="latest">Latest Due Date</option>
         </select>
-
       </div>
 
       <div className="tasks-table-container">
-
         <table className="tasks-table">
-
           <thead>
             <tr>
               <th>Task</th>
@@ -201,16 +207,13 @@ function Tasks() {
               <th>Due Date</th>
               <th>Priority</th>
               <th>Status</th>
-              <th>Actions</th>
+              {isManager && <th>Actions</th>}
             </tr>
           </thead>
 
           <tbody>
-
             {filteredTasks.length > 0 ? (
-
               filteredTasks.map((task) => (
-
                 <tr key={task.id}>
                   <td>{task.title}</td>
                   <td>{task.employee}</td>
@@ -234,50 +237,55 @@ function Tasks() {
                     </span>
                   </td>
 
-                  <td>
-                    <div className="task-actions">
+                  {isManager && (
+                    <td>
+                      <div className="task-actions">
+                        <button
+                          className="edit-btn"
+                          title="Edit task"
+                          onClick={() =>
+                            navigate(`/tasks/edit/${task.id}`)
+                          }
+                        >
+                          <Pencil size={16} />
+                        </button>
 
-                      <button
-                        className="edit-btn"
-                        title="Edit task"
-                        onClick={() =>
-                          navigate(`/tasks/edit/${task.id}`)
-                        }
-                      >
-                        <Pencil size={16} />
-                      </button>
-
-                      <button
-                        className="delete-btn"
-                        title="Delete task"
-                        onClick={() => handleDelete(task.id)}
-                      >
-                        <Trash2 size={16} />
-                      </button>
-
-                    </div>
-                  </td>
+                        <button
+                          className="delete-btn"
+                          title="Delete task"
+                          onClick={() => handleDelete(task.id)}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    </td>
+                  )}
                 </tr>
-
               ))
-
             ) : (
-
               <tr>
-                <td colSpan="6" className="no-tasks">
-
+                <td
+                  colSpan={isManager ? 6 : 5}
+                  className="no-tasks"
+                >
                   {tasks.length === 0 ? (
                     <div>
                       <h3>No tasks available</h3>
-                      <p>Create your first task to get started.</p>
+                      <p>
+                        {isManager
+                          ? "Create your first task to get started."
+                          : "You don't have any assigned tasks yet."}
+                      </p>
 
-                      <button
-                        className="create-task-btn"
-                        onClick={() => navigate("/tasks/new")}
-                      >
-                        <Plus size={16} />
-                        Create Task
-                      </button>
+                      {isManager && (
+                        <button
+                          className="create-task-btn"
+                          onClick={() => navigate("/tasks/new")}
+                        >
+                          <Plus size={16} />
+                          Create Task
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <div>
@@ -296,18 +304,12 @@ function Tasks() {
                       )}
                     </div>
                   )}
-
                 </td>
               </tr>
-
             )}
-
           </tbody>
-
         </table>
-
       </div>
-
     </div>
   );
 }

@@ -19,3 +19,14 @@ backend/database/tracker.db
 # Operating system
 .DS_Store
 Thumbs.db
+# Python virtual environments
+face-service/venv/
+face-service/venv_clean/
+venv/
+venv_clean/
+
+# Python cache
+__pycache__/
+*.pyc
+**/venv/
+**/venv_clean/
